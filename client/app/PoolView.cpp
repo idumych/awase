@@ -16,6 +16,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
+#include <vector>
 
 
 using namespace awase;
@@ -690,11 +691,77 @@ PoolView::_PaintLive(BView* canvas, BRect bounds)
 	// x86 VM's
 	bool vmJob = fModel.TwoMachines() && fModel.vmSnapshot.hasJob;
 	int first = (live.hasJob ? 1 : 0) + (vmJob ? 1 : 0);
-	int shown = std::min((int)live.recent.size(), capacity - first);
 	BPoint vmNext = area.LeftTop() + BPoint(cellWidth * ((live.hasJob ? 1 : 0)
 		% columns + 0.5f), cellHeight / 2 - 6);
 	// Packages already there when the list first arrives don't land again.
 	bool initial = fFirstSeen.empty();
+
+	// Then this machine's finished builds that no other build has matched
+	// yet, so the coordinator hasn't published them: newest first, at most a
+	// third of the wall. Without them a finished build just vanished, and
+	// the wall looked as if one build went on and on.
+	std::vector<std::string> waiting;
+	for (size_t b = live.built.size(); b-- > 0
+			&& (int)waiting.size() < capacity / 3;) {
+		const std::string& port = live.built[b];
+		bool published = false;
+		for (size_t r = 0; r < live.recent.size() && !published; r++)
+			published = live.recent[r].portName == port;
+		if (!published && std::find(waiting.begin(), waiting.end(), port)
+				== waiting.end())
+			waiting.push_back(port);
+	}
+	int waitingShown = std::min((int)waiting.size(),
+		std::max(0, capacity - first));
+	for (int w = 0; w < waitingShown; w++) {
+		int cell = w + first;
+		BPoint at(area.left + (cell % columns + 0.5f) * cellWidth,
+			area.top + (cell / columns + 0.5f) * cellHeight - 6);
+		bigtime_t& seen = fFirstSeen["built:" + waiting[w]];
+		if (seen == 0 && !initial)
+			seen = clock;
+		else if (seen == 0)
+			seen = 1;
+		float age = seen > 1 ? (clock - seen) / 1000000.0f : 99;
+		if (age < 1.8f) {
+			// It just finished here: it lands with rings and sparks
+			DrawRipples(canvas, at, age, kSealHalf + 2, kFire2);
+			DrawSparks(canvas, at, age, kSealHalf, (uint32)seen,
+				Mix(kFire2, kWashi, 0.4f));
+		}
+		// built here (the ring), waiting for a match (a dashed frame where
+		// the seal will be, breathing)
+		canvas->SetPenSize(1.6f);
+		canvas->SetHighColor(Alpha(kFire, 220));
+		canvas->StrokeRoundRect(BRect(at.x - 15, at.y - 15, at.x + 15,
+			at.y + 15), 6, 6);
+		float breathe = 0.55f + 0.45f * sinf((float)clock / 450000.0f + w);
+		canvas->SetPenSize(1.2f);
+		canvas->SetHighColor(Alpha(kFire2, (uint8)(170 * breathe)));
+		const float h = kSealHalf;
+		for (int side = 0; side < 4; side++) {
+			for (float d = -h; d < h; d += 5) {
+				float e = std::min(d + 2.5f, h);
+				BPoint a, z;
+				if (side == 0) { a = BPoint(at.x + d, at.y - h); z = BPoint(at.x + e, at.y - h); }
+				else if (side == 1) { a = BPoint(at.x + h, at.y + d); z = BPoint(at.x + h, at.y + e); }
+				else if (side == 2) { a = BPoint(at.x - d, at.y + h); z = BPoint(at.x - e, at.y + h); }
+				else { a = BPoint(at.x - h, at.y - d); z = BPoint(at.x - h, at.y - e); }
+				canvas->StrokeLine(a, z);
+			}
+		}
+		canvas->SetPenSize(1);
+		BString text(waiting[w].c_str());
+		small.TruncateString(&text, B_TRUNCATE_END, cellWidth - 8);
+		canvas->SetFont(&small);
+		canvas->SetHighColor(Alpha(kFire2, 240));
+		float tw = small.StringWidth(text.String());
+		canvas->DrawString(text.String(), BPoint(at.x - tw / 2,
+			at.y + kSealHalf + 14));
+	}
+
+	first += waitingShown;
+	int shown = std::min((int)live.recent.size(), capacity - first);
 	for (int i = 0; i < shown; i++) {
 		const PortalPackage& package = live.recent[i];
 		int cell = i + first;
