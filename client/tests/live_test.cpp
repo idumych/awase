@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -129,6 +130,7 @@ Config(const Json& client)
 	char dir[] = "/tmp/awase-live-XXXXXX";
 	config.workDir = mkdtemp(dir);
 	config.pollSeconds = 5;
+	config.minFreeBytes = 0;	// /tmp may be small; DiskSpace() tests the check
 	return config;
 }
 
@@ -493,6 +495,57 @@ LeftOverJobGivenBack()
 }
 
 
+// Too little disk space: no job is claimed. A build that fills the disk
+// gives its job back instead of failing it.
+static void
+DiskSpace()
+{
+	Json client = NewClient("alpha");
+	QueueJob("bigport", "alpha");
+	LiveConfig config = Config(client);
+	config.minFreeBytes = (int64_t)1 << 60;		// more than any disk has
+
+	LivePool pool;
+	pool.SetLimits(Unlimited());
+	pool.Start(config);
+	LiveSnapshot snapshot;
+	for (int i = 0; i < 100; i++) {
+		snapshot = pool.Snapshot();
+		if (snapshot.message.find("Waiting for disk space") == 0)
+			break;
+		usleep(100000);
+	}
+	CHECK(snapshot.message.find("Waiting for disk space") == 0);
+	CHECK(JobStatus("bigport") == "Queued");
+	pool.Stop();
+
+	// a build that runs out of disk space
+	std::string script = config.workDir + "/full-disk.sh";
+	FILE* file = fopen(script.c_str(), "w");
+	fputs("#!/bin/sh\necho 'cp: error writing x: No space left on device'\n"
+		"exit 1\n", file);
+	fclose(file);
+	chmod(script.c_str(), 0755);
+	config.minFreeBytes = 0;
+	config.buildCommand = script;
+	LivePool full;
+	full.SetLimits(Unlimited());
+	full.Start(config);
+	bool gaveBack = false;
+	for (int i = 0; i < 200 && !gaveBack; i++) {
+		snapshot = full.Snapshot();
+		for (size_t e = 0; e < snapshot.events.size(); e++) {
+			if (snapshot.events[e].text.find("the disk filled up") != std::string::npos)
+				gaveBack = true;
+		}
+		usleep(100000);
+	}
+	CHECK(gaveBack);
+	full.Stop();
+	CHECK(JobStatus("bigport") == "Queued");
+}
+
+
 // Without a build command, Awase builds with HaikuPorter only where it runs
 // on the client's platform; elsewhere it says so and claims nothing.
 static void
@@ -544,6 +597,7 @@ main(int argc, char** argv)
 	StoppingReportsTheJob();
 	NoBuildCommand();
 	LeftOverJobGivenBack();
+	DiskSpace();
 
 	if (sFailures == 0)
 		printf("all live tests passed\n");

@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -368,6 +369,31 @@ LivePool::_Holdup(LiveState& state)
 }
 
 
+std::string
+LivePool::_DiskHoldup()
+{
+	if (fConfig.minFreeBytes <= 0)
+		return "";
+	// the work folder, or the nearest folder above it that exists
+	std::string dir = fConfig.workDir;
+	struct statvfs vfs;
+	while (statvfs(dir.c_str(), &vfs) != 0) {
+		size_t slash = dir.rfind('/');
+		if (slash == std::string::npos || slash == 0)
+			return "";
+		dir.erase(slash);
+	}
+	int64_t free = (int64_t)vfs.f_bavail * vfs.f_frsize;
+	if (free >= fConfig.minFreeBytes)
+		return "";
+	char text[160];
+	snprintf(text, sizeof(text), "Waiting for disk space: %.1f GB free in %s, "
+		"%lld GB needed", free / 1073741824.0, fConfig.workDir.c_str(),
+		(long long)(fConfig.minFreeBytes >> 30));
+	return text;
+}
+
+
 bool
 LivePool::_UseHaikuPorter(std::string& why)
 {
@@ -507,6 +533,13 @@ LivePool::_Run()
 		if (!holdup.empty()) {
 			_SetState(holdState, holdup);
 			if (!_Wait(1))
+				return;
+			continue;
+		}
+		std::string disk = _DiskHoldup();
+		if (!disk.empty()) {
+			_SetState(kLivePaused, disk);
+			if (!_Wait(5))
 				return;
 			continue;
 		}
@@ -771,6 +804,17 @@ LivePool::_Finish(const PortalJob& job, Builder& builder,
 		failure = "completing the job failed: " + fPortal.LastError();
 	}
 
+	// A full disk is this machine's problem, not the port's: give the job
+	// back for another client rather than fail it (and wait for space).
+	if (log.find("No space left on device") != std::string::npos) {
+		fPortal.Release(job.id, "no space left on the build machine's disk",
+			log);
+		_Event(kLiveProblem, what + ": the disk filled up, gave the job back");
+		std::lock_guard<std::mutex> lock(fLock);
+		fState.failed++;
+		return;
+	}
+
 	PortalStatus status = fPortal.Fail(job.id, failure, log);
 	_Event(kLiveFailed, what + ": " + failure
 		+ (status == kPortalOk ? "" : " (and reporting it failed: "
@@ -813,6 +857,15 @@ HaikuPorterBuildScript()
 		"\t\t\tunmount \"$m\" 2>/dev/null || :\n"
 		"\t\tdone\n"
 		"\t\trm -rf \"$w\" || :\n"
+		"\tdone\n"
+		"}\n"
+		"unchroot() {\n"
+		"\tfor w in \"$T\"/*/*/work-*; do\n"
+		"\t\t[ -d \"$w/dev\" ] || [ -d \"$w/boot\" ] || continue\n"
+		"\t\tfor m in \"$w/dev\" \"$w/boot/system\" \"$w/boot/home/config\"; do\n"
+		"\t\t\tunmount \"$m\" 2>/dev/null || :\n"
+		"\t\tdone\n"
+		"\t\trm -rf \"$w/dev\" \"$w/boot\" || :\n"
 		"\tdone\n"
 		"}\n"
 		"# The port's own work folder goes too, chroot or not: one left by a\n"
@@ -874,10 +927,11 @@ HaikuPorterBuildScript()
 		"\tn=$((n + 1))\n"
 		"\t[ $n -lt 3 ] || exit 1\n"
 		"\techo \"awase: HaikuPorter failed; trying again ($n)\"\n"
-		"\t# a failed attempt keeps its chroot \"for inspection\": the next\n"
-		"\t# one would wait forever for its packages\n"
-		"\tclean\n"
-		"\tcleanport\n"
+		"\t# a failed attempt keeps its chroot \"for inspection\", and the\n"
+		"\t# next one would wait forever for its packages: remove the chroots\n"
+		"\t# but keep the sources and build trees, so the build carries on\n"
+		"\t# where it stopped (hours, for swift)\n"
+		"\tunchroot\n"
 		"\tsleep 10\n"
 		"done\n"
 		"find \"$T/packages\" -name '*.hpkg' -newer \"$stamp\" -exec cp {} \"$out\" \\;\n"

@@ -64,7 +64,14 @@ such folders before and after every build. Renku has no out-of-memory
 killer: out of memory, page faults fail and the build's programs crash, so
 Awase runs no more jobs than there are 1.5 GB of memory for, and a program
 of the build that crashes ends instead of waiting at the debugger's alert
-(which would leave the build hanging until someone answered it). That needs
+(which would leave the build hanging until someone answered it).
+
+Big ports need room: swift's build fills about 15 GB before it packages.
+Awase claims no job while the work folder has less than 25 GB free (it
+says so, and carries on once there is space), and a build that still fills
+the disk gives its job back instead of failing it. Retries after a failed
+attempt keep the sources and the build tree, so they carry on where the
+build stopped. That needs
 a build client for this machine's platform (an x86_64 client on x86_64
 Renku); Awase says so if it isn't. On Linux a build command is needed.
 Awase then does what the portal's own client does, with the same

@@ -62,6 +62,9 @@ struct LiveConfig {
 	std::string			buildCommand;	// "": HaikuPorter, on Renku and Haiku
 	std::string			workDir;
 	int					pollSeconds;
+	// No job is claimed while the work folder has less free space than
+	// this: a big port (swift, llvm) would only fail on a full disk.
+	int64_t				minFreeBytes = 25LL << 30;
 };
 
 
@@ -130,6 +133,10 @@ private:
 			// Why builds may not run now ("" when they may), and the
 			// state to show for it.
 			std::string			_Holdup(LiveState& state);
+			// Why no job may be claimed for lack of disk space ("" if it
+			// may). Checked before claiming only: a running build that
+			// fills the disk fails and is given back instead.
+			std::string			_DiskHoldup();
 			void				_CheckHeat();
 			// False when the job was given back without a build (a local
 			// problem), so the caller waits before claiming another.
