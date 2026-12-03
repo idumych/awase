@@ -9,6 +9,7 @@
 #include "Builder.h"
 #include "Download.h"
 #include "Json.h"
+#include "LivePool.h"
 #include "Sha256.h"
 #include "VmHost.h"
 
@@ -637,7 +638,7 @@ VmSetup::_Install()
 		"system/settings/awase/setup.sh"), std::string(GuestInstallScript())));
 	files.push_back(std::make_pair(std::string(
 		"system/settings/awase/authorized_keys"), publicKey));
-	// haiku_devel and haiku_x86_devel at the image's own version, from the
+	// haiku_devel (and haiku_x86_devel) at the image's own version, from the
 	// nightly's repository, for HaikuPorter
 	std::string devel = dir + "/devel";
 	MakeDirs(devel);
@@ -651,8 +652,8 @@ VmSetup::_Install()
 		args.push_back("-C");
 		args.push_back(devel);
 		args.push_back("--wildcards");
-		args.push_back("packages/haiku_devel-*");
-		args.push_back("packages/haiku_x86_devel-*");
+		// haiku_x86_devel only in a hybrid's repository
+		args.push_back("packages/haiku*_devel-*");
 		Builder run;
 		if (!run.Start(tar, args, NoEnvironment(), dir + "/tar.log"))
 			return _Fail(kStepInstall, "tar didn't start");
@@ -662,7 +663,7 @@ VmSetup::_Install()
 			return _Fail(kStepInstall, "the repository has no haiku_devel");
 	}
 	DIR* packages = opendir((devel + "/packages").c_str());
-	int found = 0;
+	bool found = false;
 	if (packages != NULL) {
 		struct dirent* entry;
 		while ((entry = readdir(packages)) != NULL) {
@@ -673,11 +674,11 @@ VmSetup::_Install()
 				continue;
 			files.push_back(std::make_pair("system/settings/awase/packages/"
 				+ leaf, content));
-			found++;
+			found = found || leaf.compare(0, 12, "haiku_devel-") == 0;
 		}
 		closedir(packages);
 	}
-	if (found < 2)
+	if (!found)
 		return _Fail(kStepInstall, "the repository lacks haiku_devel");
 	std::string error;
 	if (!fConfig.seed(seed, files, dir + "/seed.log", error))
@@ -806,7 +807,7 @@ VmSetup::_TestBuild()
 	// The build script, fresh each time, so an existing VM gets this
 	// version's. Ssh() passes no stdin: the script goes in the command.
 	{
-		std::string body = GuestBuildScript();
+		std::string body = HaikuPorterBuildScript();
 		std::string quoted = "'";
 		for (size_t i = 0; i < body.size(); i++)
 			quoted += body[i] == '\'' ? std::string("'\\''")

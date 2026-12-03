@@ -59,7 +59,7 @@ struct LiveConfig {
 	std::string			server;
 	std::string			clientId;
 	std::string			secret;
-	std::string			buildCommand;
+	std::string			buildCommand;	// "": HaikuPorter, on Renku and Haiku
 	std::string			workDir;
 	int					pollSeconds;
 };
@@ -136,6 +136,10 @@ private:
 			bool				_Build(const PortalJob& job);
 			void				_Finish(const PortalJob& job, Builder& builder,
 									const std::string& outDir);
+			// Without a build command: writes the HaikuPorter script into
+			// the work folder and builds with it. False (and why) when this
+			// machine can't build for the client's platform itself.
+			bool				_UseHaikuPorter(std::string& why);
 			void				_AddBuildTime(double seconds);
 			double				_Now() const;
 
@@ -143,6 +147,8 @@ private:
 			PortalClient		fPortal;
 			std::string			fPortsUrl;
 			std::string			fPortsBranch;
+			std::string			fHaikuPorterDir;	// "": a build command
+			std::string			fHaikuPorterArch;
 			std::thread			fThread;
 			std::mutex			fLock;
 			std::condition_variable fWake;
@@ -156,6 +162,12 @@ private:
 			double				fHeatEvery;
 			double				fNextHeatCheck;
 };
+
+
+// The script that builds a port with HaikuPorter:
+// <script> <port> <version> <outdir>. In the x86 VM as it is; natively with
+// AWASE_DIR, AWASE_CONF and AWASE_ARCH set, so it keeps to the work folder.
+const char*		HaikuPorterBuildScript();
 
 
 }	// namespace awase

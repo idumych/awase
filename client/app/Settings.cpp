@@ -70,7 +70,7 @@ bool
 Settings::CoordinatorReady() const
 {
 	return !coordinator.server.empty() && !coordinator.clientId.empty()
-		&& !coordinator.secret.empty() && !coordinator.buildCommand.empty();
+		&& !coordinator.secret.empty();
 }
 
 

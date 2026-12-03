@@ -195,8 +195,11 @@ ParseOptions(int argc, char** argv)
 			options.error = "no build client: give --client-id";
 		else if (options.live.secret.empty())
 			options.error = "no secret: give --secret-file or set AWASE_SECRET";
+#if !defined(__HAIKU__)
+		// On Renku and Haiku, Awase builds with HaikuPorter without one
 		else if (options.live.buildCommand.empty())
 			options.error = "no build command: give --build-command";
+#endif
 	}
 	return options;
 }

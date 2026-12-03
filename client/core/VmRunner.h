@@ -73,10 +73,6 @@ private:
 };
 
 
-// The script that builds a port inside the VM with HaikuPorter.
-const char*		GuestBuildScript();
-
-
 }	// namespace awase
 
 

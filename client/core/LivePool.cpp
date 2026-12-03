@@ -49,6 +49,45 @@ MakeDirectories(const std::string& path)
 }
 
 
+// HaikuPorter's target architecture for the coordinator's platform, when
+// Awase runs on that platform (Renku or Haiku); NULL when it can't build for
+// it itself.
+static const char*
+NativeArchitecture(const std::string& platform)
+{
+#if defined(__HAIKU__) && defined(__x86_64__)
+	if (platform == "x86_64")
+		return "x86_64";
+#elif defined(__HAIKU__) && defined(__aarch64__)
+	if (platform == "arm64")
+		return "arm64";
+#elif defined(__HAIKU__) && defined(__i386__)
+	if (platform == "x86")
+		return "x86_gcc2";
+#else
+	(void)platform;
+#endif
+	return NULL;
+}
+
+
+#if defined(__HAIKU__)
+static const char*
+ThisPlatform()
+{
+#if defined(__x86_64__)
+	return "x86_64";
+#elif defined(__aarch64__)
+	return "arm64";
+#elif defined(__i386__)
+	return "x86";
+#else
+	return "this";
+#endif
+}
+#endif
+
+
 static std::vector<std::string>
 PackagesIn(const std::string& directory)
 {
@@ -329,6 +368,38 @@ LivePool::_Holdup(LiveState& state)
 }
 
 
+bool
+LivePool::_UseHaikuPorter(std::string& why)
+{
+	const char* arch = NativeArchitecture(fPortal.Platform());
+	if (arch == NULL) {
+#if defined(__HAIKU__)
+		why = "This build client is for " + fPortal.Platform()
+			+ " but this is a " + ThisPlatform() + " machine: use a "
+			+ ThisPlatform() + " client, or give a build command";
+#else
+		why = "No build command: Awase builds ports with HaikuPorter "
+			"itself only on Renku and Haiku";
+#endif
+		return false;
+	}
+	fHaikuPorterDir = fConfig.workDir + "/haikuporter";
+	std::string script = fHaikuPorterDir + "/build.sh";
+	FILE* file = MakeDirectories(fHaikuPorterDir)
+		? fopen(script.c_str(), "w") : NULL;
+	if (file == NULL || fputs(HaikuPorterBuildScript(), file) < 0
+			|| fclose(file) != 0) {
+		why = "Can't write " + script;
+		fHaikuPorterDir.clear();
+		return false;
+	}
+	chmod(script.c_str(), 0755);
+	fConfig.buildCommand = script;
+	fHaikuPorterArch = arch;
+	return true;
+}
+
+
 void
 LivePool::_AddBuildTime(double seconds)
 {
@@ -366,7 +437,9 @@ LivePool::_Run()
 			_SetState(kLiveConnecting, "Connecting to " + fConfig.server);
 			fPortal.Configure(fConfig.server, fConfig.clientId, fConfig.secret);
 			PortalStatus status = fPortal.Authenticate();
-			if (status == kPortalOk) {
+			std::string why;
+			if (status == kPortalOk && (!fConfig.buildCommand.empty()
+					|| _UseHaikuPorter(why))) {
 				connected = true;
 				backoff = 10;
 				{
@@ -382,13 +455,17 @@ LivePool::_Run()
 					_Event(kLiveInfo, "Ports tree: " + fPortsUrl + " ("
 						+ fPortsBranch + ")");
 			} else {
-				std::string why = status == kPortalUnauthorized
-					? "The coordinator didn't accept this client's id and "
-						"secret"
-					: "Can't reach the coordinator: " + fPortal.LastError();
+				if (status == kPortalUnauthorized)
+					why = "The coordinator didn't accept this client's id and "
+						"secret";
+				else if (status != kPortalOk)
+					why = "Can't reach the coordinator: " + fPortal.LastError();
 				_SetState(kLiveError, why);
 				_Event(kLiveProblem, why);
-				if (!_Wait(status == kPortalUnauthorized ? 300 : backoff))
+				// Neither a refused secret nor a machine that can't build
+				// for the client mends itself soon
+				if (!_Wait(status == kPortalUnauthorized
+						|| status == kPortalOk ? 300 : backoff))
 					return;
 				backoff = std::min(backoff * 2, 300.0);
 				continue;
@@ -510,6 +587,13 @@ LivePool::_Build(const PortalJob& job)
 			fPortsUrl));
 		environment.push_back(std::make_pair("RENKUPORTS_PORTS_REF",
 			fPortsBranch.empty() ? std::string("main") : fPortsBranch));
+	}
+
+	if (!fHaikuPorterDir.empty()) {
+		environment.push_back(std::make_pair("AWASE_DIR", fHaikuPorterDir));
+		environment.push_back(std::make_pair("AWASE_CONF",
+			fHaikuPorterDir + "/haikuports.conf"));
+		environment.push_back(std::make_pair("AWASE_ARCH", fHaikuPorterArch));
 	}
 
 	Builder builder;
@@ -675,6 +759,61 @@ LivePool::_Finish(const PortalJob& job, Builder& builder,
 			+ fPortal.LastError() + ")"));
 	std::lock_guard<std::mutex> lock(fLock);
 	fState.failed++;
+}
+
+
+const char*
+HaikuPorterBuildScript()
+{
+	return
+		"#!/bin/sh\n"
+		"# Written by Awase: builds a RenkuOSPorts port with HaikuPorter, in\n"
+		"# the x86 build VM or natively. <script> <port> [<version>] <outdir>\n"
+		"set -e\n"
+		"port=$1 version=$2 out=$3\n"
+		"url=${RENKUPORTS_PORTS_URL:-https://github.com/RenkuOS/RenkuOSPorts.git}\n"
+		"ref=${RENKUPORTS_PORTS_REF:-main}\n"
+		"A=${AWASE_DIR:-/boot/home/awase}; T=$A/ports\n"
+		"conf=${AWASE_CONF:-/boot/home/config/settings/haikuports.conf}\n"
+		"arch=${AWASE_ARCH:-x86_gcc2}\n"
+		"mkdir -p \"$A\" \"$out\"\n"
+		"for tool in git haikuporter; do\n"
+		"\tcommand -v $tool >/dev/null || pkgman install -y $tool\n"
+		"done\n"
+		"if [ ! -d \"$T/.git\" ]; then\n"
+		"\tgit clone -q --depth 1 --branch \"$ref\" \"$url\" \"$T\"\n"
+		"else\n"
+		"\tgit -C \"$T\" fetch -q --depth 1 origin \"$ref\"\n"
+		"\tgit -C \"$T\" checkout -q -f FETCH_HEAD\n"
+		"fi\n"
+		"if [ ! -f \"$conf\" ]; then\n"
+		"\tcat > \"$conf\" <<EOF\n"
+		"TREE_PATH=\"$T\"\n"
+		"PACKAGER=\"Awase <awase@localhost>\"\n"
+		"TARGET_ARCHITECTURE=\"$arch\"\n"
+		"ALLOW_UNTESTED=\"yes\"\n"
+		"EOF\n"
+		"\t[ \"$arch\" != x86_gcc2 ] \\\n"
+		"\t\t|| echo 'SECONDARY_TARGET_ARCHITECTURES=\"x86\"' >> \"$conf\"\n"
+		"fi\n"
+		"spec=$port\n"
+		"[ -z \"$version\" ] || spec=$port-$version\n"
+		"stamp=$A/stamp.$$\n"
+		"touch \"$stamp\"\n"
+		"cd \"$T\"\n"
+		"# Downloads in HaikuPorter fail now and then (\"Interrupted system\n"
+		"# call\"): try a build three times before calling it failed\n"
+		"n=0\n"
+		"until haikuporter --config=\"$conf\" -y --no-source-packages"
+		" --get-dependencies -j\"${AWASE_CORES:-2}\" \"$spec\"; do\n"
+		"\tn=$((n + 1))\n"
+		"\t[ $n -lt 3 ] || exit 1\n"
+		"\techo \"awase: HaikuPorter failed; trying again ($n)\"\n"
+		"\tsleep 10\n"
+		"done\n"
+		"find \"$T/packages\" -name '*.hpkg' -newer \"$stamp\" -exec cp {} \"$out\" \\;\n"
+		"rm -f \"$stamp\"\n"
+		"ls \"$out\"/*.hpkg >/dev/null\n";
 }
 
 

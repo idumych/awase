@@ -49,8 +49,18 @@ Mini mode on Renku OS (x86_64), and the Deskbar replicant (enlarged) as a build 
 
 Choose Pool › Coordinator… and enter the coordinator's address, this
 machine's build client ID and secret (made on the coordinator's Clients
-page; the secret is shown once), and a build command. Awase then does
-what the portal's own client does, with the same build-command contract:
+page; the secret is shown once), and, optionally, a build command. On
+Renku and Haiku, with the build command left empty, Awase builds with
+HaikuPorter itself, as the portal's own client does: it clones the ports
+repository the coordinator names into `<work folder>/haikuporter`, keeps
+its own `haikuports.conf` there, installs git and HaikuPorter with pkgman
+if they're missing, and builds each port with its dependencies. HaikuPorter
+installs each build's dependencies (`haiku_devel` first) into the system,
+so keep a few GB free on the boot volume. That needs
+a build client for this machine's platform (an x86_64 client on x86_64
+Renku); Awase says so if it isn't. On Linux a build command is needed.
+Awase then does what the portal's own client does, with the same
+build-command contract:
 
 - claims the next queued job for its client's platform (the coordinator
   orders them by build priority, then age);
@@ -103,8 +113,7 @@ admin despite a difference) gets an empty frame.
 
 `scripts/awase-mock-build.sh` is a stand-in build command that makes a
 small fake package, for trying the whole path without building anything.
-A real build command for Renku (HaikuPorter) is still to do for this
-machine's own builds; the x86 VM (below) builds with HaikuPorter.
+The x86 VM (below) builds with the same HaikuPorter script.
 
 The settings, including the client's secret, are kept in
 `~/config/settings/Awase`, readable only by you.

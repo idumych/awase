@@ -449,6 +449,38 @@ StoppingReportsTheJob()
 }
 
 
+// Without a build command, Awase builds with HaikuPorter only where it runs
+// on the client's platform; elsewhere it says so and claims nothing.
+static void
+NoBuildCommand()
+{
+	Json client = NewClient("riscv64");
+	QueueJob("no-command", "riscv64");
+	LiveConfig config = Config(client);
+	config.buildCommand.clear();
+
+	LivePool pool;
+	pool.SetLimits(Unlimited());
+	pool.Start(config);
+	LiveSnapshot snapshot;
+	for (int i = 0; i < 100; i++) {
+		snapshot = pool.Snapshot();
+		if (snapshot.state == kLiveError)
+			break;
+		usleep(100000);
+	}
+	CHECK(snapshot.state == kLiveError);
+#if defined(__HAIKU__)
+	CHECK(snapshot.message.find("This build client is for riscv64")
+		== 0);
+#else
+	CHECK(snapshot.message.find("No build command") == 0);
+#endif
+	CHECK(JobStatus("no-command") == "Queued");
+	pool.Stop();
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -466,6 +498,7 @@ main(int argc, char** argv)
 	HeatPausesTheBuild();
 	PauseStopsTheBuild();
 	StoppingReportsTheJob();
+	NoBuildCommand();
 
 	if (sFailures == 0)
 		printf("all live tests passed\n");

@@ -8,6 +8,7 @@
 //
 //   vm_test <work dir> <release server URL>
 
+#include "LivePool.h"
 #include "VmHost.h"
 #include "VmRunner.h"
 #include "VmSetup.h"
@@ -300,7 +301,7 @@ static void
 Scripts(const std::string& work)
 {
 	CHECK(ShellSyntaxOk(GuestInstallScript(), work + "/setup.sh"));
-	CHECK(ShellSyntaxOk(GuestBuildScript(), work + "/guest-build.sh"));
+	CHECK(ShellSyntaxOk(HaikuPorterBuildScript(), work + "/guest-build.sh"));
 	CHECK(std::string(GuestInstallLaunchJob()).find("on initial_volumes_mounted")
 		!= std::string::npos);
 

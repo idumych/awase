@@ -35,9 +35,18 @@ ConnectWindow::ConnectWindow(BRect frame, const awase::LiveConfig& config,
 	BStringView* help = new BStringView("help",
 		"Create a build client on the coordinator's Clients page; its "
 		"secret is shown once.");
+#ifdef __HAIKU__
+	const char* commandText
+		= "Leave the build command empty to build with HaikuPorter.";
+#else
+	const char* commandText
+		= "Builds the port; HaikuPorter needs Renku, so give one here.";
+#endif
+	BStringView* commandHelp = new BStringView("command help", commandText);
 	BFont small(be_plain_font);
 	small.SetSize(small.Size() * 0.9f);
 	help->SetFont(&small);
+	commandHelp->SetFont(&small);
 
 	BButton* cancel = new BButton("Cancel", new BMessage(B_QUIT_REQUESTED));
 	BButton* connect = new BButton("Connect", new BMessage(kMsgOK));
@@ -52,6 +61,7 @@ ConnectWindow::ConnectWindow(BRect frame, const awase::LiveConfig& config,
 			.AddTextControl(fFolder, 0, 4)
 		.End()
 		.Add(help)
+		.Add(commandHelp)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(cancel)
