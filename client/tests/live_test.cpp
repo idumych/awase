@@ -449,6 +449,50 @@ StoppingReportsTheJob()
 }
 
 
+// A job the coordinator still has this client on when Awase connects was
+// left by a run that never gave it back (a crash): it is given back, and
+// built again from the queue.
+static void
+LeftOverJobGivenBack()
+{
+	// a platform of its own, so that no other test's job is claimed
+	Json client = NewClient("sparc64");
+	QueueJob("leftover", "sparc64");
+	PortalClient portal;
+	portal.Configure(sServer, client["clientId"].String(),
+		client["secret"].String());
+	CHECK(portal.Authenticate() == kPortalOk);
+	PortalJob job;
+	CHECK(portal.Next(job) == kPortalOk);
+	std::string url, branch;
+	int64_t current = 0;
+	CHECK(portal.PortsRepo(url, branch, &current) == kPortalOk);
+	CHECK(current == job.id);
+
+	LivePool pool;
+	pool.SetLimits(Unlimited());
+	pool.Start(Config(client));
+	// built again from the queue: one completed build is enough here
+	int built = 0;
+	for (int i = 0; i < 200 && built == 0; i++) {
+		Json state = Stub("/stub/state");
+		built = CompletedBuilds(state, FindJob(state, "leftover"));
+		usleep(100000);
+	}
+	CHECK(built >= 1);
+	bool reported = false;
+	LiveSnapshot snapshot = pool.Snapshot();
+	for (size_t i = 0; i < snapshot.events.size(); i++) {
+		if (snapshot.events[i].text.find("Gave back job") == 0)
+			reported = true;
+	}
+	CHECK(reported);
+	pool.Stop();
+	CHECK(portal.PortsRepo(url, branch, &current) == kPortalOk);
+	CHECK(current == 0);
+}
+
+
 // Without a build command, Awase builds with HaikuPorter only where it runs
 // on the client's platform; elsewhere it says so and claims nothing.
 static void
@@ -499,6 +543,7 @@ main(int argc, char** argv)
 	PauseStopsTheBuild();
 	StoppingReportsTheJob();
 	NoBuildCommand();
+	LeftOverJobGivenBack();
 
 	if (sFailures == 0)
 		printf("all live tests passed\n");

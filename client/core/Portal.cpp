@@ -276,10 +276,13 @@ PortalClient::Authenticate()
 
 
 PortalStatus
-PortalClient::PortsRepo(std::string& url, std::string& branch)
+PortalClient::PortsRepo(std::string& url, std::string& branch,
+	int64_t* currentJob)
 {
 	url.clear();
 	branch.clear();
+	if (currentJob != NULL)
+		*currentJob = 0;
 	std::string reply;
 	PortalStatus status = _Authorized("GET", "/api/client/me", "", reply);
 	if (status != kPortalOk)
@@ -291,6 +294,8 @@ PortalClient::PortsRepo(std::string& url, std::string& branch)
 	}
 	url = json["portsRepo"]["url"].String();
 	branch = json["portsRepo"]["branch"].String();
+	if (currentJob != NULL)
+		*currentJob = (int64_t)json["currentJob"]["id"].Number();
 	return kPortalOk;
 }
 

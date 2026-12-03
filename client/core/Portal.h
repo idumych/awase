@@ -92,8 +92,11 @@ public:
 			PortalStatus		Authenticate();
 			// The ports repository the coordinator builds from; both empty
 			// when it reads a local tree.
+			// The ports repository to build from, and the job the
+			// coordinator has this client building (0 for none).
 			PortalStatus		PortsRepo(std::string& url,
-									std::string& branch);
+									std::string& branch,
+									int64_t* currentJob = NULL);
 			PortalStatus		Next(PortalJob& job);
 			// extra: the package isn't the job's port's (a dependency the
 			// build made), so the coordinator records it but won't publish it.

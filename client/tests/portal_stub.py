@@ -145,8 +145,11 @@ class Handler(BaseHTTPRequestHandler):
                 cid, c = self.client()
                 if c is None:
                     return self.problem(401, 'Unauthorized')
+                mine = next((j for j in JOBS if j['status'] == 'InProgress' and j['claimedBy'] == cid), None)
                 return self.send_json(200, {'id': cid, 'name': c['name'], 'platform': c['platform'],
-                                            'owner': 'stub owner', 'currentJob': None, 'ownerClients': [],
+                                            'owner': 'stub owner', 'ownerClients': [],
+                                            'currentJob': {'id': mine['id'], 'portName': mine['port'],
+                                                           'status': 'InProgress'} if mine else None,
                                             'portsRepo': SETTINGS['portsRepo']})
             if path == '/stub/state':
                 return self.send_json(200, {'jobs': JOBS, 'builds': BUILDS, 'packages': PACKAGES})

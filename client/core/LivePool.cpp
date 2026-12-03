@@ -450,10 +450,28 @@ LivePool::_Run()
 					+ " as a " + fPortal.Platform() + " build client");
 				// Older coordinators have no /me; the build command then
 				// uses its own ports tree.
-				if (fPortal.PortsRepo(fPortsUrl, fPortsBranch) == kPortalOk
-						&& !fPortsUrl.empty())
+				int64_t leftOver = 0;
+				if (fPortal.PortsRepo(fPortsUrl, fPortsBranch, &leftOver)
+						== kPortalOk && !fPortsUrl.empty())
 					_Event(kLiveInfo, "Ports tree: " + fPortsUrl + " ("
 						+ fPortsBranch + ")");
+				// Nothing is building while we connect: a job the coordinator
+				// still has us on was left by a run that ended without giving
+				// it back (a crash, a power cut). Give it back now rather
+				// than leave it stuck until its lease runs out.
+				if (leftOver != 0) {
+					char text[96];
+					snprintf(text, sizeof(text),
+						"Gave back job %lld, left over from before",
+						(long long)leftOver);
+					// The coordinator answers 204, which the client calls
+					// kPortalNoWork
+					PortalStatus released = fPortal.Release(leftOver,
+						"client stopped", "Awase stopped without giving this "
+						"job back (a crash or a power cut) and was restarted.");
+					if (released == kPortalOk || released == kPortalNoWork)
+						_Event(kLiveInfo, text);
+				}
 			} else {
 				if (status == kPortalUnauthorized)
 					why = "The coordinator didn't accept this client's id and "
@@ -777,6 +795,40 @@ HaikuPorterBuildScript()
 		"conf=${AWASE_CONF:-/boot/home/config/settings/haikuports.conf}\n"
 		"arch=${AWASE_ARCH:-x86_gcc2}\n"
 		"mkdir -p \"$A\" \"$out\"\n"
+		"# Over SSH (the x86 VM) or from a launch daemon there is no\n"
+		"# LIBRARY_PATH, and HaikuPorter passes on what it gets: a recipe that\n"
+		"# adds to it (llvm) then loses the system's libraries, and its build\n"
+		"# tools fail to load (libcurl can't find libnghttp2). Use the system's\n"
+		"# default, as /boot/system/boot/SetupEnvironment sets it for shells.\n"
+		"[ -n \"${LIBRARY_PATH:-}\" ] || export LIBRARY_PATH=\"%A/lib:$HOME/config/non-packaged/lib:$HOME/config/lib:/boot/system/non-packaged/lib:/boot/system/lib\"\n"
+		"# A build that is killed, or a machine that stops, leaves HaikuPorter's\n"
+		"# chroot in the port's work folder, its file systems still mounted;\n"
+		"# the next build of the port then waits forever for its packages to\n"
+		"# be activated. Unmount and remove such folders before and after each\n"
+		"# build (work folders without a chroot are left alone).\n"
+		"clean() {\n"
+		"\tfor w in \"$T\"/*/*/work-*; do\n"
+		"\t\t[ -d \"$w/dev\" ] || [ -d \"$w/boot\" ] || continue\n"
+		"\t\tfor m in \"$w/dev\" \"$w/boot/system\" \"$w/boot/home/config\"; do\n"
+		"\t\t\tunmount \"$m\" 2>/dev/null || :\n"
+		"\t\tdone\n"
+		"\t\trm -rf \"$w\" || :\n"
+		"\tdone\n"
+		"}\n"
+		"# The port's own work folder goes too, chroot or not: one left by a\n"
+		"# build killed while unpacking makes HaikuPorter skip the unpack and\n"
+		"# fail, and after a build it only takes up space (GBs for llvm).\n"
+		"cleanport() {\n"
+		"\tfor r in \"$T\"/*/*/\"$port\"-${version:-*}.recipe; do\n"
+		"\t\t[ -f \"$r\" ] || continue\n"
+		"\t\tv=${r##*/$port-}\n"
+		"\t\tw=${r%/*}/work-${v%.recipe}\n"
+		"\t\tfor m in \"$w/dev\" \"$w/boot/system\" \"$w/boot/home/config\"; do\n"
+		"\t\t\tunmount \"$m\" 2>/dev/null || :\n"
+		"\t\tdone\n"
+		"\t\trm -rf \"$w\" || :\n"
+		"\tdone\n"
+		"}\n"
 		"for tool in git haikuporter; do\n"
 		"\tcommand -v $tool >/dev/null || pkgman install -y $tool\n"
 		"done\n"
@@ -798,17 +850,34 @@ HaikuPorterBuildScript()
 		"fi\n"
 		"spec=$port\n"
 		"[ -z \"$version\" ] || spec=$port-$version\n"
+		"# Out of memory, Renku has no OOM killer: page faults fail and the\n"
+		"# build's programs crash (llvm at 8 jobs in 8 GB). Run no more jobs\n"
+		"# than there are 1.5 GB of memory for.\n"
+		"jobs=${AWASE_CORES:-2}\n"
+		"mem=$(sysinfo -mem 2>/dev/null | sed -n '1s/.* \\([0-9][0-9]*\\))$/\\1/p')\n"
+		"if [ -n \"$mem\" ]; then\n"
+		"\tfit=$((mem / 1610612736)); [ $fit -ge 1 ] || fit=1\n"
+		"\t[ $jobs -le $fit ] || { echo \"awase: $jobs jobs need more memory; running $fit\"; jobs=$fit; }\n"
+		"fi\n"
 		"stamp=$A/stamp.$$\n"
+		"clean\n"
+		"cleanport\n"
+		"trap 'clean; cleanport; rm -f \"$stamp\"' EXIT\n"
+		"trap 'exit 1' HUP INT TERM\n"
 		"touch \"$stamp\"\n"
 		"cd \"$T\"\n"
 		"# Downloads in HaikuPorter fail now and then (\"Interrupted system\n"
 		"# call\"): try a build three times before calling it failed\n"
 		"n=0\n"
 		"until haikuporter --config=\"$conf\" -y --no-source-packages"
-		" --get-dependencies -j\"${AWASE_CORES:-2}\" \"$spec\"; do\n"
+		" --get-dependencies -j\"$jobs\" \"$spec\"; do\n"
 		"\tn=$((n + 1))\n"
 		"\t[ $n -lt 3 ] || exit 1\n"
 		"\techo \"awase: HaikuPorter failed; trying again ($n)\"\n"
+		"\t# a failed attempt keeps its chroot \"for inspection\": the next\n"
+		"\t# one would wait forever for its packages\n"
+		"\tclean\n"
+		"\tcleanport\n"
 		"\tsleep 10\n"
 		"done\n"
 		"find \"$T/packages\" -name '*.hpkg' -newer \"$stamp\" -exec cp {} \"$out\" \\;\n"

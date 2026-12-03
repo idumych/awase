@@ -56,7 +56,15 @@ repository the coordinator names into `<work folder>/haikuporter`, keeps
 its own `haikuports.conf` there, installs git and HaikuPorter with pkgman
 if they're missing, and builds each port with its dependencies. HaikuPorter
 installs each build's dependencies (`haiku_devel` first) into the system,
-so keep a few GB free on the boot volume. That needs
+so keep a few GB free on the boot volume. A build that is killed, or a
+machine that stops mid-build, leaves HaikuPorter's chroot in the port's
+work folder with its file systems still mounted, and the next build of
+that port would wait forever for its packages; Awase unmounts and removes
+such folders before and after every build. Renku has no out-of-memory
+killer: out of memory, page faults fail and the build's programs crash, so
+Awase runs no more jobs than there are 1.5 GB of memory for, and a program
+of the build that crashes ends instead of waiting at the debugger's alert
+(which would leave the build hanging until someone answered it). That needs
 a build client for this machine's platform (an x86_64 client on x86_64
 Renku); Awase says so if it isn't. On Linux a build command is needed.
 Awase then does what the portal's own client does, with the same
@@ -73,6 +81,9 @@ build-command contract:
   SHA-256, then completes the build with the log, or fails the job with a
   reason. Packages of other ports (dependencies the build made on the way)
   are recorded by the coordinator but not published;
+- on connecting, gives back a job the coordinator still has this client
+  on: one a crash or power cut kept Awase from giving back ("client
+  stopped"), instead of leaving it stuck until its lease runs out;
 - on quit, stops a running build and gives the job back ("client
   stopped"), so it goes back to the queue at once without counting as a
   failure. A local problem (the work folder can't be made, the build

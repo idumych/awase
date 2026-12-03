@@ -17,6 +17,10 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifdef __HAIKU__
+#	include <OS.h>
+#endif
+
 
 namespace awase {
 
@@ -56,6 +60,14 @@ Builder::Start(const std::string& command, const std::vector<std::string>& args,
 	}
 	if (child == 0) {
 		setpgid(0, 0);
+#ifdef __HAIKU__
+		// A program of the build that crashes would otherwise wait at the
+		// debugger's alert until someone answers it, and the build would
+		// hang there for good (llvm-tblgen out of memory). The flag is
+		// inherited by everything the command starts: crashes just end the
+		// program, and the build fails as it should.
+		disable_debugger(1);
+#endif
 		dup2(log, STDOUT_FILENO);
 		dup2(log, STDERR_FILENO);
 		close(log);
