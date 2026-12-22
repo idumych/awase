@@ -8,13 +8,14 @@ nothing is built or uploaded.
 
 Releases, on the [releases page](https://github.com/idumych/awase/releases):
 
-- **Renku OS:** an x86_64 package (which installs on Haiku R1/beta6 too) and
-  an arm64 one.
-- **Linux:** an AppImage for x86_64 and aarch64, built with
-  [Hokku](https://github.com/idumych/hokku), a fork of Cosmoe.
-- **VitruvianOS**, a BeOS-like OS based on Linux: an amd64 `.deb`. The source
-  builds an arm64 `.deb` too, but it isn't released, since there's no arm64
-  VitruvianOS machine to test it on.
+- **Awase 0.6.0, Renku OS:** an x86_64 package and an arm64 one. It adds
+  building with HaikuPorter when no build command is given, using all cores
+  on a kernel with an OOM killer, waiting for disk space, and a list of this
+  machine's builds that wait for a match.
+- **Linux and VitruvianOS** are still on 0.5.0: an AppImage for x86_64 and
+  aarch64, built with [Hokku](https://github.com/idumych/hokku), a fork of
+  Cosmoe, and an amd64 `.deb` for VitruvianOS 0.7, a BeOS-like OS based on
+  Linux. They're on the [0.5.0 release](https://github.com/idumych/awase/releases/tag/v0.5.0).
 
 The arm64 builds are lite: without an accelerator for x86 code they have no
 x86 build VM (below).
