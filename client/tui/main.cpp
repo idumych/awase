@@ -267,6 +267,7 @@ FromLive(const LiveSnapshot& live, const LiveConfig& config)
 		case kLiveReporting: s.status = "reporting"; s.statusKind = 1; break;
 		case kLivePaused: s.status = "paused"; s.statusKind = 2; break;
 		case kLiveWaitingIdle: s.status = "waiting for idle"; s.statusKind = 2; break;
+		case kLiveWaitingDisk: s.status = "waiting for disk space"; s.statusKind = 2; break;
 		case kLiveIdle: s.status = "waiting for work"; s.statusKind = 0; break;
 		case kLiveConnecting: s.status = "connecting"; s.statusKind = 0; break;
 		case kLiveError: s.status = "trouble"; s.statusKind = 3; break;
@@ -623,7 +624,8 @@ DrawNow(int y, int x, int h, int w, const Screen& s, double clock)
 {
 	Box(y, x, h, w, "now", s.hasJob ? "job " + s.jobId : s.status);
 	if (!s.hasJob) {
-		Put(y + 2, x + 2, w - 4, kStrong, s.statusKind == 2 ? "Taking a break"
+		Put(y + 2, x + 2, w - 4, kStrong, s.statusKind == 2 ? (s.status == "waiting for disk space"
+			? "Waiting for disk space" : "Taking a break")
 			: s.statusKind == 3 ? "Can't build right now" : "Nothing to build",
 			true);
 		Put(y + 3, x + 2, w - 4, kMuted, s.message);

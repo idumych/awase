@@ -808,7 +808,7 @@ PoolView::_PaintLive(BView* canvas, BRect bounds)
 		canvas->DrawString(text.String(), BPoint(at.x - w / 2,
 			at.y + kSealHalf + 14));
 	}
-	if (live.recent.empty() && !live.hasJob) {
+	if (live.recent.empty() && !live.hasJob && waitingShown == 0) {
 		BFont body = Body(13);
 		canvas->SetFont(&body);
 		canvas->SetHighColor(kMuted);

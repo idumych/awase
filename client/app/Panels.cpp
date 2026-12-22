@@ -279,6 +279,9 @@ StatusText(const Model& model, rgb_color& dot)
 			case kLiveWaitingIdle:
 				dot = kMuted;
 				return "Waiting for the computer to be idle";
+			case kLiveWaitingDisk:
+				dot = kGold;
+				return "Waiting for disk space";
 			case kLiveIdle:
 				dot = kWashi2;
 				return "Waiting for work";
@@ -788,7 +791,8 @@ NowView::_PaintMachine(BView* canvas, BRect frame, const LiveSnapshot& live,
 	canvas->SetHighColor(live.hasJob ? kWashi : kMuted);
 	std::string title = live.hasJob ? live.job.port
 		: live.state == kLivePaused ? "Paused" : live.state == kLiveWaitingIdle
-			? "Waiting for idle" : "Waiting for work";
+			? "Waiting for idle" : live.state == kLiveWaitingDisk
+			? "Waiting for disk space" : "Waiting for work";
 	DrawTruncated(canvas, name, title.c_str(), BPoint(x, center.y - 8), width);
 	BFont small = Body(11.5f);
 	canvas->SetFont(&small);
@@ -1062,6 +1066,10 @@ NowView::_PaintLive(BView* canvas, BRect bounds)
 				_PaintMessage(canvas, bounds, "PAUSED", "Taking a break",
 					"Your machine isn't building. Resume to lend it to the "
 					"pool again.", kGold);
+				return;
+			case kLiveWaitingDisk:
+				_PaintMessage(canvas, bounds, "WAITING",
+					"Waiting for disk space", live.message.c_str(), kGold);
 				return;
 			case kLiveWaitingIdle:
 				_PaintMessage(canvas, bounds, "WAITING",

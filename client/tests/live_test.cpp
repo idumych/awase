@@ -516,6 +516,7 @@ DiskSpace()
 		usleep(100000);
 	}
 	CHECK(snapshot.message.find("Waiting for disk space") == 0);
+	CHECK(snapshot.state == kLiveWaitingDisk);	// not shown as "Paused"
 	CHECK(JobStatus("bigport") == "Queued");
 	pool.Stop();
 

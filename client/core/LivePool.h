@@ -35,6 +35,7 @@ enum LiveState {
 	kLiveReporting,
 	kLivePaused,
 	kLiveWaitingIdle,
+	kLiveWaitingDisk,	// no job claimed: too little free disk space
 	kLiveError,			// retrying after a delay
 };
 

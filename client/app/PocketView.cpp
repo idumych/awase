@@ -135,6 +135,12 @@ LiveRing(const Model& model)
 				ring.title = "Taking a break";
 				ring.paused = true;
 				break;
+			case kLiveWaitingDisk:
+				ring.label = "WAITING";
+				ring.labelColor = kGold;
+				ring.title = "Disk space";
+				ring.line = "needs more free space";
+				break;
 			case kLiveWaitingIdle:
 				ring.label = "WAITING";
 				ring.labelColor = kMuted;

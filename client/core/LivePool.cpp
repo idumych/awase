@@ -538,7 +538,7 @@ LivePool::_Run()
 		}
 		std::string disk = _DiskHoldup();
 		if (!disk.empty()) {
-			_SetState(kLivePaused, disk);
+			_SetState(kLiveWaitingDisk, disk);
 			if (!_Wait(5))
 				return;
 			continue;
