@@ -1,0 +1,20 @@
+{
+  "name": "Awase 0.6.0",
+  "title": ["Builds ports itself,", "on every core."],
+  "subtitle": ["Builds with HaikuPorter when no command is given,", "and uses all cores where Renku has an OOM killer."],
+  "chips": [["Renku OS", "x86_64 · arm64"], ["HaikuPorter", ""], ["OOM killer", "aware"]],
+  "footer": "Waits for disk space  ·  Keeps a retry's work",
+  "style": "beos",
+  "cards": [
+    {"path": "shots-0.6.0/renku-arm64-demo.png", "caption": "Renku arm64",
+     "crop": [0, 48, 1010, 745], "x": 960, "y": 30, "width": 300, "angle": 4},
+    {"path": "shots-0.6.0/renku-llvm-8-cores.png", "caption": "llvm20 with HaikuPorter, Renku x86_64",
+     "crop": [60, 48, 1162, 540], "x": 600, "y": 60, "width": 470, "angle": -2},
+    {"path": "shots-0.6.0/renku-coordinator-haikuporter.png", "caption": "No build command: HaikuPorter",
+     "crop": [178, 285, 590, 462], "x": 610, "y": 330, "width": 330, "angle": -3},
+    {"path": "shots-0.6.0/renku-llvm-8-cores.png", "caption": "All 8 cores",
+     "crop": [70, 668, 340, 735], "x": 980, "y": 330, "width": 270, "angle": 3},
+    {"path": "shots-0.6.0/renku-llvm-8-cores.png", "caption": "cmake --build -j8",
+     "crop": [735, 165, 1150, 340], "x": 945, "y": 445, "width": 310, "angle": 1}
+  ]
+}
